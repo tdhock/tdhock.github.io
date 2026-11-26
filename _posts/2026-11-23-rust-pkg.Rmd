@@ -59,7 +59,110 @@ Don Yin suggested coding a new version using Rust, and I [replied](https://githu
 
 ## Re-coding dynamic programming for isotonic regression in Rust
 
-TODO
+First I did `cargo crate isoreg_dp` to create a new folder, `isoreg_dp`, containing `main.rs`, in which I put this code:
+
+```rust
+fn main() {
+  let string_data : Vec<String> = std::env::args().collect();
+  println!("Command line String inputs: {:#?}", string_data);
+  let num_data: Vec<f64> = string_data[1..].iter().map(|s| s.parse::<f64>().unwrap()).collect();
+  println!("Parsed as f64 {:?}", num_data);
+  let mut cluster_size_vec = vec![0; num_data.len()];
+  let mut cluster_mean_vec = vec![f64::INFINITY; num_data.len()];
+  isoreg_dp::isoreg_dp(&num_data, &mut cluster_size_vec, &mut cluster_mean_vec);
+  println!("Output means {:?}", cluster_mean_vec);
+  println!("Output sizes {:?}", cluster_size_vec);
+}
+```
+
+This main function 
+
+* reads and prints string data from command line arguments,
+* for all but the first argument, convert to `f64` (double-precision floating point) and print,
+* Allocate mutable vectors to store output size and mean values.
+  * In rust everything is read-only by default, so you need to put `mut` if you want to modify values.
+  * This contrasts C++ which is read-write by default, and you need to put `const` to indicate read-only input data.
+* call `isoreg_dp()` function to compute isotonic regression solution, stored in run-length encoding size/mean values, which are printed.
+
+This is an adaptation of [directlabels/src/interface.cpp](https://github.com/tdhock/directlabels/blob/master/src/interface.cpp), some differences in Rust
+
+* we don’t need a separate argument for data size (which comes along with the vectors).
+* default method for printing vectors with `println!` is convenient.
+* constructing vectors with map seems overkill.
+
+Then I put the code below in `src/lib.rs`:
+
+```rust
+pub fn isoreg_dp(data_vec: &[f64], cluster_size_vec: &mut [i32], cluster_mean_vec: &mut [f64]) {
+  let mut n_clusters = 0;
+  for i in 0..data_vec.len() {
+    let mut samples = 1;
+    let mut total = data_vec[i];
+    if !total.is_finite() {
+      panic!("input data must be finite");
+    }
+    let mut mean = data_vec[i];
+    while n_clusters > 0 && mean <= cluster_mean_vec[n_clusters-1] {
+      let csize = cluster_size_vec[n_clusters-1];
+      samples += csize;
+      total += (csize as f64)*cluster_mean_vec[n_clusters-1];
+      mean = total/(samples as f64);
+      n_clusters -= 1;
+    }
+    n_clusters += 1;
+    cluster_size_vec[n_clusters-1] = samples;
+    cluster_mean_vec[n_clusters-1] = mean;
+  }
+}
+```
+
+The Rust code above is a port of [`directlabels/src/isoreg_dp.cpp`](https://github.com/tdhock/directlabels/blob/master/src/isoreg_dp.cpp)
+
+At first, I put a simple interactive test in `.dir-locals.el`:
+
+```elisp
+((nil . ((compile-command . "cd .. && cargo run 1 2 4 3"))))
+```
+
+but that only tests one use case, with interactive verification of the expected result.
+So I read [Ch11-1](https://doc.rust-lang.org/book/ch11-01-writing-tests.html), about tests, and then added this code to `src/lib.rs`:
+
+```rust
+#[cfg(test)]
+mod tests {
+  use super::*;
+  #[test]
+  fn in4_out3() {
+    let num_data: Vec<f64> = vec![1., 2., 4., 3.];
+    let mut cluster_size_vec = vec![0; num_data.len()];
+    let mut cluster_mean_vec = vec![f64::INFINITY; num_data.len()];
+    isoreg_dp(&num_data, &mut cluster_size_vec, &mut cluster_mean_vec);
+    assert_eq!(cluster_size_vec, vec![1, 1, 2, 0]);
+    assert_eq!(cluster_mean_vec, vec![1., 2., 3.5, f64::INFINITY]);
+  }
+  #[test]
+  #[should_panic(expected = "input data must be finite")]
+  fn in4_panic() {
+    let num_data: Vec<f64> = vec![1., 2., 4., f64::INFINITY];
+    let mut cluster_size_vec = vec![0; num_data.len()];
+    let mut cluster_mean_vec = vec![f64::INFINITY; num_data.len()];
+    isoreg_dp(&num_data, &mut cluster_size_vec, &mut cluster_mean_vec);
+  }
+}
+```
+
+We see two test cases above:
+
+* The first test case checks that the resulting cluster sizes and means are correct.
+* The second test case checks for a panic with a non-finite input.
+
+To run the test case, I changed `src/.dir-locals.el` to:
+
+```elisp
+((nil . ((compile-command . "cd .. && cargo test"))))
+```
+
+## R bindings
 
 ## misc
 
@@ -68,7 +171,11 @@ TODO
 The [CRAN’s Rust versions](https://extendr.rs/publishing/cran-msrv/) page has a list of versions of rustc and cargo on each of the CRAN check machines. MSRV = Minimal Supported Rust Version.
 
 Opening lib.rs in emacs is Fundamental (no special support).
-Installing `rustic` package in emacs gives syntax highlighting.
+Installing `rustic` package in emacs gives syntax highlighting, then add the following to tell emacs to indent two spaces instead of the default (4 with tabs).
+
+```elisp
+(setq rustic-indent-offset 2)
+```
 
 I put the following in `src/rust/src/.dir-locals.el`
 
@@ -129,7 +236,10 @@ This is an issue with devtools, which adds two spaces before R CMD INSTALL outpu
 Work-around is this code in `.emacs`:
 
 ```elisp
-
+(add-to-list 'compilation-error-regexp-alist 'rustc-in-devtools)
+(add-to-list 'compilation-error-regexp-alist-alist '(rustc-in-devtools "^ *\\(?:error\\|\\(warning\\)\\|\\(note\\)\\)[^ ]+?--> \\(\\([^
+]+\\):\\([0-9]+\\):\\([0-9]+\\)\\)"
+    4 5 6 (1 . 2) 3))
 ```
 
 Even better work-around is to avoid devtools.
@@ -167,6 +277,142 @@ So put this in `.dir-locals.el` instead:
 ```elisp
 ((nil . ((compile-command . "cd .. && R CMD INSTALL ../.."))))
 ```
+
+but above is not sufficient because we need to re-generate code based on exports specified in Rust comments.
+So I revised to
+
+```elisp
+((nil . ((compile-command . "cd .. && R -e 'devtools::document()' && cd ../.. && R CMD INSTALL . && R --vanilla < tests/testthat/test-CRAN.R"))))
+```
+
+* `cd ..` so that we are in the right directory to follow compilation-mode links to file line numbers in rustc error messages,
+* `R -e 'devtools::document()'` to generate code based on exports,
+* `cd ../..` to go to package root (somehow this does not alter emacs compilation-mode `default-directory`),
+* `R CMD INSTALL .` to install package,
+* `R --vanilla < tests/testthat/test-CRAN.R` to run a package test.
+
+Why does compilation always download and compile dependent rust crates? (below)
+
+```
+cd .. && R -e 'devtools::document()' && cd ../.. && R CMD INSTALL . && R --vanilla < tests/testthat/test-CRAN.R
+
+R version 4.6.2 (2026-10-29) -- "Diversified Portfolio"
+Copyright (C) 2026 The R Foundation for Statistical Computing
+Platform: x86_64-pc-linux-gnu
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+> devtools::document()
+ℹ Updating helloextendr documentation
+ℹ Loading helloextendr
+> 
+* installing to library ‘/home/local/USHERBROOKE/hoct2726/lib/R/library’
+* installing *source* package ‘helloextendr’ ...
+** this is package ‘helloextendr’ version ‘0.0.0.9000’
+** using staged installation
+Using cargo 1.83.0-nightly (eaee77dc1 2024-09-19)
+Using rustc 1.83.0-nightly (9e394f551 2024-09-25)
+Building for CRAN.
+Cleaning previous `src/Makevars`.
+Writing `src/Makevars`.
+`tools/config.R` has finished.
+** libs
+using C compiler: ‘gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0’
+if [ -d ./vendor ]; then \
+    echo "=== Using offline vendor directory ==="; \
+    mkdir -p /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo && \
+    cp rust/vendor-config.toml /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo/config.toml; \
+elif [ -f ./rust/vendor.tar.xz ]; then \
+    echo "=== Using offline vendor tarball ==="; \
+    tar xf rust/vendor.tar.xz && \
+    mkdir -p /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo && \
+    cp rust/vendor-config.toml /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo/config.toml; \
+fi
+export CARGO_HOME=/home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo && \
+export PATH="/home/local/USHERBROOKE/hoct2726/.nvm/versions/node/v24.16.0/bin:/home/local/USHERBROOKE/hoct2726/bin:/home/local/USHERBROOKE/hoct2726/miniconda3/bin:/home/local/USHERBROOKE/hoct2726/miniconda3/condabin:/home/local/USHERBROOKE/hoct2726/.juliaup/bin:/home/local/USHERBROOKE/hoct2726/.cargo/bin:/home/local/USHERBROOKE/hoct2726/.local/bin:/home/local/USHERBROOKE/hoct2726/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/home/local/USHERBROOKE/hoct2726/.cargo/bin" && \
+RUSTFLAGS=" --print=native-static-libs" cargo build  --lib --release --manifest-path=./rust/Cargo.toml --target-dir ./rust/target 
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded proc-macro2 v1.0.107
+  Downloaded extendr-macros v0.9.0
+  Downloaded readonly v0.2.14
+  Downloaded lazy_static v1.5.1
+  Downloaded paste v1.0.15
+  Downloaded quote v1.0.47
+  Downloaded extendr-ffi v0.9.0
+  Downloaded unicode-ident v1.0.27
+  Downloaded once_cell v1.21.4
+  Downloaded extendr-api v0.9.0
+  Downloaded syn v2.0.119
+  Downloaded syn v3.0.10
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling extendr-ffi v0.9.0
+   Compiling paste v1.0.15
+   Compiling extendr-api v0.9.0
+   Compiling lazy_static v1.5.1
+   Compiling once_cell v1.21.4
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling readonly v0.2.14
+   Compiling extendr-macros v0.9.0
+   Compiling helloextendr v0.1.0 (/home/local/USHERBROOKE/hoct2726/R/helloextendr/src/rust)
+note: Link against the following native artifacts when linking against this static library. The order and any duplication can be significant on some platforms.
+
+note: native-static-libs: -lR -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc
+
+    Finished `release` profile [optimized] target(s) in 6.31s
+export CARGO_HOME=/home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo && \
+export PATH="/home/local/USHERBROOKE/hoct2726/.nvm/versions/node/v24.16.0/bin:/home/local/USHERBROOKE/hoct2726/bin:/home/local/USHERBROOKE/hoct2726/miniconda3/bin:/home/local/USHERBROOKE/hoct2726/miniconda3/condabin:/home/local/USHERBROOKE/hoct2726/.juliaup/bin:/home/local/USHERBROOKE/hoct2726/.cargo/bin:/home/local/USHERBROOKE/hoct2726/.local/bin:/home/local/USHERBROOKE/hoct2726/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/home/local/USHERBROOKE/hoct2726/.cargo/bin" && \
+cargo run  --bin document --manifest-path=./rust/Cargo.toml --target-dir ./rust/target 
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling extendr-ffi v0.9.0
+   Compiling paste v1.0.15
+   Compiling extendr-api v0.9.0
+   Compiling lazy_static v1.5.1
+   Compiling once_cell v1.21.4
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling readonly v0.2.14
+   Compiling extendr-macros v0.9.0
+   Compiling helloextendr v0.1.0 (/home/local/USHERBROOKE/hoct2726/R/helloextendr/src/rust)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.03s
+     Running `rust/target/debug/document`
+# Always clean up CARGOTMP
+rm -Rf /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo;
+gcc -std=gnu2x -shared -L/home/local/USHERBROOKE/hoct2726/lib/R/lib -L/usr/local/lib -o helloextendr.so entrypoint.o -L./rust/target/release -lhelloextendr -L/home/local/USHERBROOKE/hoct2726/lib/R/lib -lR
+rm -Rf /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/.cargo /home/local/USHERBROOKE/hoct2726/R/helloextendr/src/vendor ./rust/target
+installing to /home/local/USHERBROOKE/hoct2726/lib/R/library/00LOCK-helloextendr/00new/helloextendr/libs
+** R
+** byte-compile and prepare package for lazy loading
+** help
+*** installing help indices
+** building package indices
+** testing if installed package can be loaded from temporary location
+** checking absolute paths in shared objects and dynamic libraries
+** testing if installed package can be loaded from final location
+** testing if installed package keeps a record of temporary installation path
+* DONE (helloextendr)
+```
+
+Rust API documented on
+* [Doubles](https://extendr.rs/extendr/extendr_api/wrapper/doubles/struct.Doubles.html), `let vec = Doubles::new(10);`
+* [List](https://extendr.rs/extendr/extendr_api/wrapper/list/struct.List.html)
 
 I followed the [Create an R package](https://extendr.rs/introduction/) demo on the Rust in R intro page, and it worked on my Ubuntu machine, using CRAN version of rextendr, 0.5.0, whereas that doc web page says 0.9.0.
 
@@ -206,7 +452,62 @@ If you want rust deps, add in `Cargo.toml` under `[dependencies]`.
 | Rust | pyo3     | rextendr |
 | C++  | pybind11 | Rcpp     |
 
-Josiah Parry’s [slides](https://josiah.rs/about/).
+Josiah Parry’s [Rust for R Developers](https://josiahparry.github.io/rust-for-r-devs/).
+
+## Reading about Rust
+
+[ch2](https://josiahparry.github.io/rust-for-r-devs/intro-to-rust-for-r-devs/02-hello-world.html) 
+
+* `cargo create new-name` creates a new folder `new-name` with binary crate.
+* `cd new-name && cargo run`
+
+First run compiles, next one does not:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/isoreg_dp[main]$ cargo run
+   Compiling isoreg_dp v0.1.0 (/home/local/USHERBROOKE/hoct2726/rust/isoreg_dp)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running `target/debug/isoreg_dp`
+Hello, world!
+(base) hoct2726@dinf-thock-02i:~/rust/isoreg_dp[main]$ cargo run
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running `target/debug/isoreg_dp`
+Hello, world!
+(base) hoct2726@dinf-thock-02i:~/rust/isoreg_dp[main]$ target/debug/isoreg_dp 
+Hello, world!
+```
+
+[ch3](https://josiahparry.github.io/rust-for-r-devs/intro-to-rust-for-r-devs/03-types.html)
+
+* cast `var as f64` only between primitive types.
+* `()` is the unit type.
+
+[Ch7](https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html)
+
+* A package can contain multiple binary crates and optionally one library crate. 
+* These features, sometimes collectively referred to as the module system, include:
+  * Packages: A Cargo feature that lets you build, test, and share crates
+  * Crates: A tree of modules that produces a library or executable
+  * Modules and use: Let you control the organization, scope, and privacy of paths
+  * Paths: A way of naming an item, such as a struct, function, or module
+
+[Ch7-1](https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html)
+  * A crate is the smallest amount of code that the Rust compiler considers at a time.
+  * Even if you run rustc rather than cargo and pass a single source code file…the compiler considers that file to be a crate.
+  * Crates can contain modules, and the modules may be defined in other files that get compiled with the crate
+  * only difference between library and binary crate is presence of main function.
+  * crate root is the source file rust compiler starts from.
+  * package has Cargo.toml file, one or more crates (1 library + 0 or more binary).
+  * special file names are main.rs and lib.rs, so I rename my isoreg_dp.rs to lib.rs, and cargo run sees and compiles it.
+  
+[ch7-2](https://doc.rust-lang.org/book/ch07-02-defining-modules-to-control-scope-and-privacy.html)
+  * `mod mymod` is kind of like python import: it will look for `src/mymod.rs` or `src/mymod/mod.rs`, with `mod.rs` the analog of python’s `__init__.py`.
+  * path to something in that module `crate::mymod::something`
+  * private by default like C++, add `pub` to make public.
+
+[ch7-4](https://doc.rust-lang.org/book/ch07-04-bringing-paths-into-scope-with-the-use-keyword.html)
+
+* use keyword like using in C++
 
 ## Rust packages on CRAN
 
