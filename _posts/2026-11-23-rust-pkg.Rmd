@@ -162,13 +162,364 @@ To run the test case, I changed `src/.dir-locals.el` to:
 ((nil . ((compile-command . "cd .. && cargo test"))))
 ```
 
+I put the code from this section in a new github repo, [`tdhock/isoreg_dp_rust`](https://github.com/tdhock/isoreg_dp_rust).
+
+## Cargo packaging
+
+Can we publish this as a crate? [Docs](https://doc.rust-lang.org/cargo/reference/publishing.html).
+
 ## R bindings
 
-## misc
+I would like to call this code using data from R, so I tried this:
 
-[Issue](https://github.com/extendr/extendr.github.io/issues/22) about mutating R objects in place, and the [docs mention `iter_mut()`](https://extendr.rs/extendr/extendr_api/wrapper/doubles/struct.Doubles.html).
+```rust
+#[extendr]
+fn isoreg_dp_interface(data_vec: Doubles) -> List {
+  let mut cluster_size_vec = Integers::new(data_vec.len());
+  let mut cluster_mean_vec = Doubles::new(data_vec.len());
+  isoreg_dp(data_vec.deref(), cluster_size_vec.deref_mut(), cluster_mean_vec.deref_mut());
+  list!(
+    cluster_size=cluster_size_vec,
+    cluster_mean=cluster_mean_vec)
+}
+```
+which gives me this error:
+```
+   RUSTFLAGS=" --print=native-static-libs" cargo build  --lib  --manifest-path=./rust/Cargo.toml --target-dir ./rust/target 
+      Compiling helloextendr v0.1.0 (/home/local/USHERBROOKE/hoct2726/R/helloextendr/src/rust)
+   error[E0308]: arguments to this function are incorrect
+     --> src/lib.rs:33:3
+      |
+   33 |   isoreg_dp(data_vec.deref(), cluster_size_vec.deref_mut(), cluster_mean_vec.deref_mut());
+      |   ^^^^^^^^^
+      |
+   note: expected `&[f64]`, found `&[Rfloat]`
+     --> src/lib.rs:33:13
+      |
+   33 |   isoreg_dp(data_vec.deref(), cluster_size_vec.deref_mut(), cluster_mean_vec.deref_mut());
+      |             ^^^^^^^^^^^^^^^^
+      = note: expected reference `&[f64]`
+                 found reference `&[Rfloat]`
+   note: expected `&mut [i32]`, found `&mut [Rint]`
+     --> src/lib.rs:33:31
+      |
+   33 |   isoreg_dp(data_vec.deref(), cluster_size_vec.deref_mut(), cluster_mean_vec.deref_mut());
+      |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      = note: expected mutable reference `&mut [i32]`
+                 found mutable reference `&mut [Rint]`
+   note: expected `&mut [f64]`, found `&mut [Rfloat]`
+     --> src/lib.rs:33:61
+      |
+   33 |   isoreg_dp(data_vec.deref(), cluster_size_vec.deref_mut(), cluster_mean_vec.deref_mut());
+      |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      = note: expected mutable reference `&mut [f64]`
+                 found mutable reference `&mut [Rfloat]`
+```
+I expected that Rfloat could convert to f64 (and Rint to i32), how can I do that? (ideally without copying the vector)
+Thanks in advance for any help!! I wrote [an issue](https://github.com/extendr/extendr.github.io/issues/142).
 
-The [CRAN’s Rust versions](https://extendr.rs/publishing/cran-msrv/) page has a list of versions of rustc and cargo on each of the CRAN check machines. MSRV = Minimal Supported Rust Version.
+## Python binding
+
+[pyo3](https://pyo3.rs/main/index.html) is the python analog:
+
+|      | python   | R        |
+|------|----------|----------|
+| Rust | pyo3     | rextendr |
+| C++  | pybind11 | Rcpp     |
+
+Can we use the rust code with pyo3?
+Documentation seems to be missing on `pyo3.rs` but there is a separate project, [rust-numpy](https://github.com/PyO3/rust-numpy), with [an example crate](https://github.com/PyO3/rust-numpy/blob/main/examples/simple/src/lib.rs).
+The README says that `nox` build system is required. I tried `sudo apt install nox` but that errored (500 from ubuntu servers), but `pip install nox` worked.
+Then I tried:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ nox
+nox > Running session tests
+nox > uv binary not found.
+nox > Creating virtual environment (virtualenv) using python in .nox/tests
+nox > python -m pip install pip numpy pytest
+nox > pip install . -v
+Using pip 26.3 from /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/lib/python3.11/site-packages/pip (python 3.11)
+Processing ./.
+  Running command installing build dependencies
+  Using pip 26.3 from /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/lib/python3.11/site-packages/pip (python 3.11)
+  Collecting maturin<2.0,>=1.9.4
+    Obtaining dependency information for maturin<2.0,>=1.9.4 from https://files.pythonhosted.org/packages/0a/dc/e77f490557cb5e045a75c3d18a7965425ac576235c970dfff4d903eb2c74/maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl.metadata
+    Downloading maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl.metadata (17 kB)
+  Downloading maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl (10.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 10.8/10.8 MB 11.5 MB/s  0:00:01
+  Installing collected packages: maturin
+  Successfully installed maturin-1.16.0
+  Installing build dependencies ... done
+  Running command Getting requirements to build wheel
+  Getting requirements to build wheel ... done
+  Running command Preparing metadata (pyproject.toml)
+  error: failed to parse manifest at `/home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/Cargo.toml`
+
+  Caused by:
+    feature `edition2024` is required
+
+    The package requires the Cargo feature called `edition2024`, but that feature is not stabilized in this version of Cargo (1.83.0-nightly (eaee77dc1 2024-09-19)).
+    Consider adding `cargo-features = ["edition2024"]` to the top of Cargo.toml (above the [package] table) to tell Cargo you are opting in to use this unstable feature.
+    See https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#edition-2024 for more information about the status of this feature.
+  💥 maturin failed
+    Caused by: Cargo metadata failed. Does your crate compile with `cargo build`?
+    Caused by: `cargo metadata` exited with an error:
+  Error running maturin: Command '['maturin', 'pep517', 'write-dist-info', '--metadata-directory', '/tmp/pip-modern-metadata-ne7lh3us', '--interpreter', '/home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python']' returned non-zero exit status 1.
+  Checking for Rust toolchain....
+  Running `maturin pep517 write-dist-info --metadata-directory /tmp/pip-modern-metadata-ne7lh3us --interpreter /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python`
+  error: subprocess-exited-with-error
+  
+  × Preparing metadata (pyproject.toml) did not run successfully.
+  │ exit code: 1
+  ╰─> No available output.
+  
+  note: This error originates from a subprocess, and is likely not a problem with pip.
+  full command: /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/lib/python3.11/site-packages/pip/_vendor/pyproject_hooks/_in_process/_in_process.py prepare_metadata_for_build_wheel /tmp/tmpaa1x86_o
+  cwd: /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple
+  Preparing metadata (pyproject.toml) ... error
+error: metadata-generation-failed
+
+× Encountered error while generating package metadata.
+╰─> from file:///home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple
+
+note: This is an issue with the package mentioned above, not pip.
+hint: See above for details.
+nox > Command pip install . -v failed with exit code 1
+nox > Session tests failed.
+```
+
+The output above seems to indicate that the version of rust that I have is not sufficient for this project.
+[The doc](https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#edition-2024) says "The 2024 edition has been stabilized in the 1.85 release" but I have an older version:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main*]$ rustc --version
+rustc 1.83.0-nightly (9e394f551 2024-09-25)
+```
+
+Trying to fix via
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ rustup update
+info: syncing channel updates for 'nightly-x86_64-unknown-linux-gnu'
+info: latest update on 2026-12-01, rust version 1.102.0-nightly (75a3786af 2026-11-30)
+info: downloading component 'cargo'
+ 10.3 MiB /  10.3 MiB (100 %)   3.7 MiB/s in  2s ETA:  0s
+info: downloading component 'clippy'
+info: downloading component 'rust-docs'
+ 24.2 MiB /  24.2 MiB (100 %)  11.1 MiB/s in  2s ETA:  0s
+info: downloading component 'rust-std'
+ 30.3 MiB /  30.3 MiB (100 %)  11.2 MiB/s in  2s ETA:  0s
+info: downloading component 'rustc'
+ 81.1 MiB /  81.1 MiB (100 %)   9.9 MiB/s in  9s ETA:  0s
+info: downloading component 'rustfmt'
+info: removing previous version of component 'cargo'
+info: removing previous version of component 'clippy'
+info: removing previous version of component 'rust-docs'
+info: removing previous version of component 'rust-std'
+info: removing previous version of component 'rustc'
+info: removing previous version of component 'rustfmt'
+info: installing component 'cargo'
+info: installing component 'clippy'
+info: installing component 'rust-docs'
+ 24.2 MiB /  24.2 MiB (100 %)  10.1 MiB/s in  1s ETA:  0s
+info: installing component 'rust-std'
+ 30.3 MiB /  30.3 MiB (100 %)  18.8 MiB/s in  1s ETA:  0s
+info: installing component 'rustc'
+ 81.1 MiB /  81.1 MiB (100 %)  18.5 MiB/s in  4s ETA:  0s
+info: installing component 'rustfmt'
+info: checking for self-update
+info: downloading self-update
+
+  nightly-x86_64-unknown-linux-gnu updated - rustc 1.102.0-nightly (75a3786af 2026-11-30) (from rustc 1.83.0-nightly (9e394f551 2024-09-25))
+
+warn: tool `rust-analyzer` is already installed, remove it from `/home/local/USHERBROOKE/hoct2726/.cargo/bin`, then run `rustup update` to have rustup manage this tool.
+warn: tool `rustfmt` is already installed, remove it from `/home/local/USHERBROOKE/hoct2726/.cargo/bin`, then run `rustup update` to have rustup manage this tool.
+warn: tool `cargo-fmt` is already installed, remove it from `/home/local/USHERBROOKE/hoct2726/.cargo/bin`, then run `rustup update` to have rustup manage this tool.
+info: cleaning up downloads & tmp directories
+```
+
+After the update above, I seem to have a more recent version of rust:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ rustc --version
+rustc 1.102.0-nightly (75a3786af 2026-11-30)
+```
+
+After that, nox works:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ nox
+nox > Running session tests
+nox > uv binary not found.
+nox > Creating virtual environment (virtualenv) using python in .nox/tests
+nox > python -m pip install pip numpy pytest
+nox > pip install . -v
+Using pip 26.3 from /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/lib/python3.11/site-packages/pip (python 3.11)
+Processing ./.
+  Running command installing build dependencies
+  Using pip 26.3 from /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/lib/python3.11/site-packages/pip (python 3.11)
+  Collecting maturin<2.0,>=1.9.4
+    Obtaining dependency information for maturin<2.0,>=1.9.4 from https://files.pythonhosted.org/packages/0a/dc/e77f490557cb5e045a75c3d18a7965425ac576235c970dfff4d903eb2c74/maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl.metadata
+    Using cached maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl.metadata (17 kB)
+  Using cached maturin-1.16.0-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl (10.8 MB)
+  Installing collected packages: maturin
+  Successfully installed maturin-1.16.0
+  Installing build dependencies ... done
+  Running command Getting requirements to build wheel
+  Getting requirements to build wheel ... done
+  Running command Preparing metadata (pyproject.toml)
+      Updating crates.io index
+   Downloading crates ...
+    Downloaded rawpointer v0.2.1
+    Downloaded pyo3-macros v0.30.1
+    Downloaded heck v0.5.0
+    Downloaded target-lexicon v0.13.5
+    Downloaded quote v1.0.47
+    Downloaded rustc-hash v2.1.3
+    Downloaded num-complex v0.4.6
+    Downloaded num-integer v0.1.47
+    Downloaded pyo3-build-config v0.30.1
+    Downloaded autocfg v1.5.1
+    Downloaded once_cell v1.21.4
+    Downloaded num-traits v0.2.19
+    Downloaded unicode-ident v1.0.27
+    Downloaded matrixmultiply v0.3.11
+    Downloaded proc-macro2 v1.0.107
+    Downloaded portable-atomic-util v0.2.8
+    Downloaded pyo3-macros-backend v0.30.1
+    Downloaded pyo3-ffi v0.30.1
+    Downloaded portable-atomic v1.15.0
+    Downloaded ndarray v0.17.2
+    Downloaded syn v3.0.9
+    Downloaded libc v0.2.190
+    Downloaded pyo3 v0.30.1
+  🐍 Found CPython 3.11 at /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python
+  🔗 Found pyo3 bindings with abi3-py3.9 support
+  rust_ext-0.1.0.dist-info
+  Checking for Rust toolchain....
+  Running `maturin pep517 write-dist-info --metadata-directory /tmp/pip-modern-metadata-48r8842v --interpreter /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python`
+  Preparing metadata (pyproject.toml) ... done
+Building wheels for collected packages: rust-ext
+  Running command Building wheel for rust-ext (pyproject.toml)
+  Running `maturin pep517 build-wheel -i /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python --compatibility off`
+  🐍 Found CPython 3.11 at /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/.nox/tests/bin/python
+  🔗 Found pyo3 bindings with abi3-py3.9 support
+     Compiling target-lexicon v0.13.5
+     Compiling autocfg v1.5.1
+     Compiling proc-macro2 v1.0.107
+     Compiling unicode-ident v1.0.27
+     Compiling quote v1.0.47
+     Compiling libc v0.2.190
+     Compiling pyo3-macros-backend v0.30.1
+     Compiling heck v0.5.0
+     Compiling rawpointer v0.2.1
+     Compiling once_cell v1.21.4
+     Compiling rustc-hash v2.1.3
+     Compiling num-traits v0.2.19
+     Compiling matrixmultiply v0.3.11
+     Compiling pyo3-build-config v0.30.1
+     Compiling syn v3.0.9
+     Compiling num-complex v0.4.6
+     Compiling num-integer v0.1.47
+     Compiling pyo3-ffi v0.30.1
+     Compiling pyo3 v0.30.1
+     Compiling numpy v0.30.0 (/home/local/USHERBROOKE/hoct2726/rust/rust-numpy)
+     Compiling ndarray v0.17.2
+     Compiling pyo3-macros v0.30.1
+     Compiling rust-ext v0.1.0 (/home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple)
+      Finished `release` profile [optimized] target(s) in 9.35s
+  📦 Built wheel for abi3 Python ≥ 3.9 to /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/target/wheels/rust_ext-0.1.0-cp39-abi3-linux_x86_64.whl
+  /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple/target/wheels/rust_ext-0.1.0-cp39-abi3-linux_x86_64.whl
+  Building wheel for rust-ext (pyproject.toml) ... done
+  Created wheel for rust-ext: filename=rust_ext-0.1.0-cp39-abi3-linux_x86_64.whl size=349792 sha256=d410043f99e5ad1d04829d7ff73c674b89cf5846d64e409d711769707fd4f049
+  Stored in directory: /tmp/pip-ephem-wheel-cache-ngpv8c1j/wheels/44/c6/29/489991aa05929260dd20d5f8425502752202d9b0bbb7d6bf86
+Successfully built rust-ext
+Installing collected packages: rust-ext
+Successfully installed rust-ext-0.1.0
+nox > pytest 
+================================================== test session starts ==================================================
+platform linux -- Python 3.11.11, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/local/USHERBROOKE/hoct2726/rust/rust-numpy/examples/simple
+configfile: pyproject.toml
+collected 7 items                                                                                                       
+
+tests/test_ext.py .......                                                                                         [100%]
+
+=================================================== 7 passed in 0.10s ===================================================
+nox > Session tests was successful in 15 seconds.
+```
+
+Then `M-x pyvenv-activate .nox/tests` and in a new elpy session we see that it works:
+
+```py
+>>> import numpy as np
+>>> import rust_ext
+>>> rust_ext.axpy(2.0, np.array([0.0, 1.0]), np.array([2.0, 3.0]))
+array([2., 5.])
+```
+
+Demo of modifying a numpy array in rust:
+
+```py
+>>> y = np.array([2.0, 3.0])
+>>> rust_ext.mult(2.0, y)
+>>> y
+array([4., 6.])
+>>> rust_ext.mult(2.0, y)
+>>> y
+array([ 8., 12.])
+```
+
+Source code is
+
+```rust
+    // example using a mutable borrow to modify an array in-place
+    fn mult(a: f64, mut x: ArrayViewMutD<'_, f64>) {
+        x *= a;
+    }
+    // wrapper of `mult`
+    #[pyfunction(name = "mult")]
+    fn mult_py<'py>(a: f64, mut x: PyReadwriteArrayDyn<'py, f64>) {
+        let x = x.as_array_mut();
+        mult(a, x);
+    }
+```
+
+I added a new function:
+
+```rust
+  #[pyfunction(name = "isoreg_dp_interface")]
+  //fn isoreg_dp_interface<'py>(data_arr: PyReadwriteArrayDyn<'py, f64>, mut cluster_size_arr: PyReadwriteArrayDyn<'py, i32>, mut cluster_mean_arr: PyReadwriteArrayDyn<'py, f64>) {
+  fn isoreg_dp_interface<'py>(data_arr: PyReadwriteArrayDyn<'py, f64>) -> Bound<'py, PyDict> {
+    use numpy::PyUntypedArrayMethods;
+    let cluster_size_arr = numpy::PyArray::from_vec(data_arr.py(), vec![0; data_arr.len()]);
+    let cluster_mean_arr = numpy::PyArray::from_vec(data_arr.py(), vec![f64::INFINITY; data_arr.len()]);
+    let dout = PyDict::new(data_arr.py());
+    dout.set_item("cluster_size", &cluster_size_arr).unwrap();
+    dout.set_item("cluster_mean", &cluster_mean_arr).unwrap();
+    let mut cluster_size_rw = cluster_size_arr.into_readwrite();
+    let mut cluster_mean_rw = cluster_mean_arr.into_readwrite();
+    isoreg_dp(data_arr.as_slice().unwrap(), cluster_size_rw.as_slice_mut().unwrap(), cluster_mean_rw.as_slice_mut().unwrap());
+    dout
+  }
+```
+
+The rust docs I used are
+
+* [`PyArray::from_vec`](https://docs.rs/numpy/latest/numpy/array/struct.PyArray.html#method.from_vec)
+* [`as_slice_mut()`](https://docs.rs/numpy/latest/numpy/borrow/struct.PyReadwriteArray.html#method.as_slice_mut),
+* [`pydictmethods set_item`](https://pyo3.rs/main/doc/pyo3/types/dict/trait.pydictmethods#tymethod.set_item).
+
+Result in python is as expected:
+
+```py
+>>> dvec = np.array([1.0, 2, 4, 3])
+>>> rust_ext.isoreg_dp_interface(dvec)
+{'cluster_size': array([1, 1, 2, 0], dtype=int32), 'cluster_mean': array([1. , 2. , 3.5, inf])}
+```
+
+## Configuring emacs for rust
 
 Opening lib.rs in emacs is Fundamental (no special support).
 Installing `rustic` package in emacs gives syntax highlighting, then add the following to tell emacs to indent two spaces instead of the default (4 with tabs).
@@ -177,7 +528,34 @@ Installing `rustic` package in emacs gives syntax highlighting, then add the fol
 (setq rustic-indent-offset 2)
 ```
 
-I put the following in `src/rust/src/.dir-locals.el`
+### rust-analyzer
+
+emacs says server rust-analyzer exited, do you want to restart it?
+Looking in rust-analyzer stderr buffer, we see the same error message as running rust-analyzer on the command line:
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ rust-analyzer 
+error: Unknown binary 'rust-analyzer' in official toolchain 'nightly-x86_64-unknown-linux-gnu'.
+```
+
+This means that rust-analyzer is not installed, fix is `rustup component add rust-analyzer`.
+
+```
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ rustup component add rust-analyzer
+info: downloading component rust-analyzer
+(base) hoct2726@dinf-thock-02i:~/rust/rust-numpy/examples/simple[main]$ rust-analyzer --version
+rust-analyzer 1.102.0-nightly (75a3786 2026-11-30)
+```
+
+### compilation-mode
+
+For Python I put the following in `src/.dir-locals.el`:
+
+```elisp
+((nil . ((compile-command . "cd .. && nox"))))
+```
+
+For R I put the following in `src/rust/src/.dir-locals.el`
 
 ```elisp
 ((nil . ((compile-command . "R -e \"devtools::load_all()\""))))
@@ -232,8 +610,11 @@ Below I added `(* " ")`
      (3 compilation-info-face))
 ```
 
-This is an issue with devtools, which adds two spaces before R CMD INSTALL output.
-Work-around is this code in `.emacs`:
+I wrote [an issue about this on rextendr](https://github.com/extendr/extendr/issues/1168)
+Maybe the fix should be in devtools? It adds two spaces before R CMD INSTALL output.
+I looked in devtools source code, and its dependent packages, but I was not able to find a configuration option which could suppress the two leading spaces.
+
+I propose a work-around, by adding this code in `.emacs`:
 
 ```elisp
 (add-to-list 'compilation-error-regexp-alist 'rustc-in-devtools)
@@ -290,6 +671,12 @@ So I revised to
 * `cd ../..` to go to package root (somehow this does not alter emacs compilation-mode `default-directory`),
 * `R CMD INSTALL .` to install package,
 * `R --vanilla < tests/testthat/test-CRAN.R` to run a package test.
+
+## misc
+
+[Issue](https://github.com/extendr/extendr.github.io/issues/22) about mutating R objects in place, and the [docs mention `iter_mut()`](https://extendr.rs/extendr/extendr_api/wrapper/doubles/struct.Doubles.html).
+
+The [CRAN’s Rust versions](https://extendr.rs/publishing/cran-msrv/) page has a list of versions of rustc and cargo on each of the CRAN check machines. MSRV = Minimal Supported Rust Version.
 
 Why does compilation always download and compile dependent rust crates? (below)
 
@@ -444,13 +831,6 @@ If you want rust deps, add in `Cargo.toml` under `[dependencies]`.
 [Burn](https://github.com/tracel-ai/burn) in Rust is like torch in python.
 
 [Release notes for rextendr 0.9.0](https://extendr.rs/blog/extendr-v090/) say that there still may be breaking changes before releasing v1.0.
-
-[pyo3](https://pyo3.rs/main/index.html) is the python analog:
-
-|      | python   | R        |
-|------|----------|----------|
-| Rust | pyo3     | rextendr |
-| C++  | pybind11 | Rcpp     |
 
 Josiah Parry’s [Rust for R Developers](https://josiahparry.github.io/rust-for-r-devs/).
 
