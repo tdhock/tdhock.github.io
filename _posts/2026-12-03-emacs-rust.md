@@ -345,9 +345,123 @@ index 7ccb204dae1..33dcd313175 100644
        (should (eq compilation-num-infos-found 38)))))
 ```
 
+## create patch
+
+```
+git checkout -b compile-rust
+```
+
+commit message:
+
+```
+Allow leading spaces for 'rust' regexp in compilation-mode (bug#82374)
+
+* lisp/progmodes/compile.el
+(compilation-error-regexp-alist-alist):
+Allow leading spaces for 'rust' (bug#82374).
+* etc/compilation.txt (rust style):
+Two new errors with leading spaces.
+* test/lisp/progmodes/compile-tests.el
+(compile-test-error-regexps): Increment expected
+compilation-num-errors-found.
+(compile-tests--test-regexps-data): Two new error test cases for
+'rust' with leading spaces.
+```
+
+M-x magit c c C-c C-c sign
+
+```
+(base) hoct2726@dinf-thock-02i:~/emacs[compilation-rust*]$ git format-patch master
+0001-Allow-leading-spaces-for-rust-regexp-in-compilation-.patch
+(base) hoct2726@dinf-thock-02i:~/emacs[compilation-rust]$ cat 0001-Allow-leading-spaces-for-rust-regexp-in-compilation-.patch 
+From a6b5f9838e3bc6ddebd93fc6255fb997a2741dd2 Mon Sep 17 00:00:00 2001
+From: Toby Dylan Hocking <toby.hocking@r-project.org>
+Date: Thu, 3 Dec 2026 13:25:13 -0500
+Subject: [PATCH] Allow leading spaces for 'rust' regexp in compilation-mode
+ (bug#82374)
+
+* lisp/progmodes/compile.el
+(compilation-error-regexp-alist-alist):
+Allow leading spaces for 'rust' (bug#82374).
+* etc/compilation.txt (rust style):
+Two new errors with leading spaces.
+* test/lisp/progmodes/compile-tests.el
+(compile-test-error-regexps): Increment expected
+compilation-num-errors-found.
+(compile-tests--test-regexps-data): Two new error test cases for
+'rust' with leading spaces.
+---
+ etc/compilation.txt                  | 4 ++++
+ lisp/progmodes/compile.el            | 4 +++-
+ test/lisp/progmodes/compile-tests.el | 8 +++++++-
+ 3 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/etc/compilation.txt b/etc/compilation.txt
+index 4ac776b3ffc..361958400ec 100644
+--- a/etc/compilation.txt
++++ b/etc/compilation.txt
+@@ -766,6 +766,10 @@ unused-variable: Local variable `var` is assigned to but never used
+ 
+ symbols: rust rust-panic
+ 
++  error: expected expression, found `}`
++    --> src/lib.rs:24:3
++   error[E0308]: arguments to this function are incorrect
++     --> src/lib.rs:33:3
+ error[E0277]: `Foo` is not an iterator
+   --> src/main.rs:4:16
+ warning: borrow of packed field is unsafe and requires unsafe function or block (error E0133)
+diff --git a/lisp/progmodes/compile.el b/lisp/progmodes/compile.el
+index 14db65285ae..523400f13ac 100644
+--- a/lisp/progmodes/compile.el
++++ b/lisp/progmodes/compile.el
+@@ -436,7 +436,9 @@ compilation-error-regexp-alist-alist
+ 
+     ;; This must precede the `gnu' rule or the latter would match instead.
+     (rust
+-     ,(rx bol (or (group-n 1 "error") (group-n 2 "warning") (group-n 3 "note"))
++     ,(rx bol
++          (* " ") ; leading spaces output in R/Python package builds.
++          (or (group-n 1 "error") (group-n 2 "warning") (group-n 3 "note"))
+           (? "[" (+ (in "A-Z" "0-9")) "]") ":" (* nonl)
+           "\n" (+ " ") "-->"
+           " " (group-n 4 (+ nonl))        ; file
+diff --git a/test/lisp/progmodes/compile-tests.el b/test/lisp/progmodes/compile-tests.el
+index 7ccb204dae1..a17bfe57f71 100644
+--- a/test/lisp/progmodes/compile-tests.el
++++ b/test/lisp/progmodes/compile-tests.el
+@@ -397,6 +397,12 @@ compile-tests--test-regexps-data
+      "unused-variable: Local variable `var` is assigned to but never used\n --> src/lib.py:7:5"
+      1 5 7 "src/lib.py" error)
+     ;; rust
++    (rust ; building a python/pyo3 package that calls rust: 2 leading spaces.
++     "  error: expected expression, found `}`\n    --> src/lib.rs:24:3"
++     1 3 24 "src/lib.rs" error)
++    (rust ; building an R/rextendr package that calls rust: 3 leading spaces.
++     "   error[E0308]: arguments to this function are incorrect\n     --> src/lib.rs:33:3"
++     1 3 33 "src/lib.rs" error)
+     (rust
+      "error[E0277]: `Foo` is not an iterator\n --> src/main.rs:4:16"
+      1 16 4 "src/main.rs" error)
+@@ -577,7 +583,7 @@ compile-test-error-regexps
+                    1 15 5 "alpha.c")))
+         (compile--test-error-line test))
+ 
+-      (should (eq compilation-num-errors-found 113))
++      (should (eq compilation-num-errors-found 115))
+       (should (eq compilation-num-warnings-found 37))
+       (should (eq compilation-num-infos-found 38)))))
+ 
+-- 
+2.43.0
+```
+
 ## create new bug
 
 To create a new bug, I emailed `bug-gnu-emacs@gnu.org` and I got a reply with a link to the new bug page, [bug#82374](https://debbugs.gnu.org/cgi/bugreport.cgi?bug=82374).
 It says "To reply to this bug, email your comments to 82374 AT debbugs.gnu.org."
 
+## Conclusion
 
+This page explained how to create a patch for Emacs.
+Hopefully the proposed changes will be included in the next Emacs release.
