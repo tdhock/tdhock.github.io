@@ -8,7 +8,7 @@ profile:
   align: right
   image: prof_pic_2024.jpg
   address: >
-    <p><a href="https://lassolab.org/">LASSO lab director</a>, Département d'informatique, Université de Sherbrooke</p>
+    <p><a href="https://lassolab.org/">LASSO lab director</a>, Département d’informatique, Université de Sherbrooke</p>
     <p>toby.dylan.hocking@usherbrooke.ca</p>
     <p>+1(819)821-8000x65565</p>
     <p><a href="https://tdhock.github.io/blog/2024/directions/">Directions to my office, D4-1010-11</a></p>
@@ -33,9 +33,9 @@ instructions](https://tdhock.github.io/blog/2024/application/).
 
 **Brief CV**
 
-- 2024-present: Professeur Agrégé / Tenured Associate Professor, 
+- 2024-present: Professeur agrégé / Tenured Associate Professor,
   [Université de Sherbrooke](https://www.usherbrooke.ca),
-  [Département d'informatique](https://www.usherbrooke.ca/informatique/).
+  [Département d’informatique](https://www.usherbrooke.ca/informatique/).
   [MILA Associate Academic Member](https://mila.quebec/en/directory/toby-dylan-hocking), IVADO researcher.
 - 2018-2024: Tenure-Track Assistant Professor,
   [Northern Arizona University](http://nau.edu),
